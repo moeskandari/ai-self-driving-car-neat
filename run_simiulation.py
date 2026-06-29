@@ -44,18 +44,26 @@ class Vehicle:
         self.sensors = []  # List to store sensor data
         self.corners = []  # List to store corner positions
         self.rect = self.image.get_rect(center=self.position)  # Rectangle to represent the vehicle's position and size
-        self.checked_flag_rect = checked_flag.get_rect()  # Rectangle to represent the position and size of the checkpoint flag
+        self.checked_flag_rect = checked_flag.get_rect(center=(625, 650))  # Rectangle to represent the position and size of the checkpoint flag
         self.max_sensor_distance = 1000  # Maximum sensor distance
         self.angle_change = 0  # Angle change
         self.distance_moved = 0  # Distance moved
         self.frames = 0  # Frame counter
         self.last_angle = self.angle  # Last recorded angle
         self.lap_count = 0  # Lap counter
+        self.was_on_flag = True  # Prevents the starting overlap from counting as a lap
+        self.total_frames = 0  # Tracks how many frames this car has been alive
        
     def check_lap_completion(self):
         """ Check if the vehicle crosses the checkpoint and increment lap counter. """
-        if pygame.Rect.colliderect(self.rect, self.checked_flag_rect):
+        on_flag = pygame.Rect.colliderect(self.rect, self.checked_flag_rect)
+        if on_flag and not self.was_on_flag:
             self.lap_count += 1
+            self.was_on_flag = True
+            return True
+        if not on_flag:
+            self.was_on_flag = False
+        return False
             
 
     def rotate_and_center_image(self):
@@ -203,7 +211,11 @@ class Vehicle:
         return self.alive
 
     def get_fitness(self):
-        """ Calculate and return the vehicle's fitness based on distance traveled. """
+        """ Calculate and return the vehicle's fitness. Lap completers always beat non-completers;
+            among completers, fewer frames = higher score. """
+        if self.lap_count > 0:
+            # 50000 per lap + up to 50000 speed bonus (more remaining frames = faster car)
+            return self.lap_count * 50000 + max(0, 1000 - self.total_frames) * 50
         return self.distance_traveled
 
 def draw_text(surface, text, position, font, color=(0, 0, 0)):
@@ -278,8 +290,8 @@ def evaluate_genomes(genomes, config):
             max_fitness = max([g.fitness for g in ge])
             draw_text(screen, f'Best distance: {max_fitness:.2f}', (10, 60), font)
 
-        # Loop through each vehicle
-        for x, vehicle in enumerate(vehicles):
+        # Loop through each vehicle in reverse so removals don't shift unvisited indices
+        for x in range(len(vehicles) - 1, -1, -1):
             vehicle = vehicles[x]
             # Get sensor readings for the vehicle
             sensor_readings = vehicle.get_sensor_data(track_image)
@@ -296,6 +308,7 @@ def evaluate_genomes(genomes, config):
             if vehicle.is_alive():
                 # Increment the distance traveled for alive vehicles
                 vehicle.distance_traveled += vehicle.speed
+                vehicle.total_frames += 1
                 # Update the genome's fitness with the vehicle's fitness
                 ge[x].fitness = vehicle.get_fitness()
 
